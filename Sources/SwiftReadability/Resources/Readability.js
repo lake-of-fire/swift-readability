@@ -2529,11 +2529,13 @@ Readability.prototype = {
       }
     }
 
-    var srcset =
-      image.getAttribute("srcset") ||
-      image.getAttribute("data-srcset") ||
-      image.getAttribute("data-flickity-lazyload-srcset");
-    var fromSrcset = this._firstImageFromSrcset(srcset);
+    var fromSrcset =
+      this._firstImageFromSrcset(
+        image.getAttribute("srcset") || image.getAttribute("data-srcset")
+      ) ||
+      this._firstImageFromSrcset(
+        image.getAttribute("data-flickity-lazyload-srcset")
+      );
     if (fromSrcset) {
       return fromSrcset;
     }
