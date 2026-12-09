@@ -204,7 +204,7 @@ final class ArticleGrabber: ProcessorBase {
         let pageCacheHtml = (try? page.html()) ?? ""
         outputSettings.prettyPrint(pretty: originalPrettyPrint)
 
-        var attempts: [(Element, Int)] = []
+        var attempts: [(Element, Int, String?)] = []
         var textLengthCache: [ObjectIdentifier: Int] = [:]
         let linkDensityCache = LinkDensityCache()
         while true {
@@ -325,28 +325,32 @@ final class ArticleGrabber: ProcessorBase {
 
             let textLength = getInnerText(articleContent, regEx: regEx, normalizeSpaces: true).count
             if textLength < self.charThreshold {
+                let attemptByline = self.articleByline
                 _ = try? page.html(pageCacheHtml)
                 // Restoring the page HTML replaces the DOM nodes. Any per-node state we keep in
                 // dictionaries must be cleared between attempts to avoid stale lookups (and pointer reuse).
                 readabilityObjects.removeAll(keepingCapacity: true)
                 readabilityDataTable.removeAll(keepingCapacity: true)
+                textLengthCache.removeAll(keepingCapacity: true)
+                self.articleByline = nil
 
                 if options.stripUnlikelyCandidates {
                     options.stripUnlikelyCandidates = false
-                    attempts.append((articleContent, textLength))
+                    attempts.append((articleContent, textLength, attemptByline))
                     continue
                 } else if options.weightClasses {
                     options.weightClasses = false
-                    attempts.append((articleContent, textLength))
+                    attempts.append((articleContent, textLength, attemptByline))
                     continue
                 } else if options.cleanConditionally {
                     options.cleanConditionally = false
-                    attempts.append((articleContent, textLength))
+                    attempts.append((articleContent, textLength, attemptByline))
                     continue
                 } else {
-                    attempts.append((articleContent, textLength))
+                    attempts.append((articleContent, textLength, attemptByline))
                     attempts.sort { $0.1 > $1.1 }
                     guard let best = attempts.first, best.1 > 0 else { return nil }
+                    self.articleByline = best.2
                     return best.0
                 }
             }
@@ -1977,9 +1981,28 @@ final class ArticleGrabber: ProcessorBase {
 
     private func hasSignificantMediaContent(in node: Element, imgCount: Int) -> Bool {
         guard imgCount > 0 else { return false }
-        let figureCount = (try? node.select("figure").count) ?? 0
-        let pictureCount = (try? node.select("picture").count) ?? 0
-        guard figureCount + pictureCount == 1 else { return false }
+        let figures = (try? node.select("figure")) ?? Elements()
+        let pictures = (try? node.select("picture")) ?? Elements()
+        let figureSet = Set(figures.array().map { ObjectIdentifier($0) })
+        var standalonePictureCount = 0
+        for picture in pictures.array() {
+            var ancestor = picture.parent()
+            var insideSelectedFigure = false
+            while let current = ancestor {
+                if figureSet.contains(ObjectIdentifier(current)) {
+                    insideSelectedFigure = true
+                    break
+                }
+                if current === node {
+                    break
+                }
+                ancestor = current.parent()
+            }
+            if !insideSelectedFigure {
+                standalonePictureCount += 1
+            }
+        }
+        guard figures.count + standalonePictureCount == 1 else { return false }
         if ((try? node.select("h1, h2, h3, h4, h5, h6").count) ?? 0) > 0 {
             return false
         }

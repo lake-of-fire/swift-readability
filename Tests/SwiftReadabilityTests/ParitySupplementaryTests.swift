@@ -297,4 +297,59 @@ struct ParitySupplementaryTests {
         #expect(result.content.contains("https://example.com/base/img.png"))
     }
 
+    @Test func figureContainingPictureIsPreservedAsSingleMediaElement() throws {
+        let html = """
+        <html>
+          <body>
+            <article>
+              <p>Long enough opening paragraph with meaningful prose so Readability keeps the article body intact.</p>
+              <div class="hero-card">
+                <figure class="hero-frame">
+                  <picture>
+                    <source srcset="https://example.com/hero.webp" type="image/webp" />
+                    <img src="https://example.com/hero.jpg" alt="Hero" />
+                  </picture>
+                  <figcaption><a href="https://example.com/credit">Photo credit attribution link</a></figcaption>
+                </figure>
+              </div>
+              <p>Second paragraph continuing the article content after the picture inside figure.</p>
+            </article>
+          </body>
+        </html>
+        """
+        let reader = Readability(
+            html: html,
+            url: baseURL,
+            options: ReadabilityOptions(charThreshold: 0)
+        )
+        guard let result = try reader.parse() else {
+            #expect(false, "Expected parse() to return a result")
+            return
+        }
+        #expect(result.content.contains("https://example.com/hero.jpg"))
+    }
+
+    @Test func shortArticleRetainsDOMBylineAfterRetryFallback() throws {
+        let html = """
+        <html>
+          <body>
+            <article>
+              <p class="byline">By Jane Doe</p>
+              <p>Short article body well under default threshold.</p>
+            </article>
+          </body>
+        </html>
+        """
+        let reader = Readability(
+            html: html,
+            url: baseURL,
+            options: ReadabilityOptions(charThreshold: 500)
+        )
+        guard let result = try reader.parse() else {
+            #expect(false, "Expected parse() to return a result")
+            return
+        }
+        #expect(result.byline == "By Jane Doe")
+    }
+
 }
