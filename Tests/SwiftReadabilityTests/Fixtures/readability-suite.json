@@ -21,6 +21,18 @@
     ]
   },
   "assertions": {
+    "jsonld-creator-protected-content": {
+      "contentExcludes": [
+        "<div>Jane Doe, Alex Smith</div>",
+        "<p>Jane Doe, Alex Smith</p>"
+      ],
+      "contentIncludes": [
+        "<h2>Jane Doe, Alex Smith</h2>",
+        "researchers.jpg",
+        "<figcaption>Jane Doe, Alex Smith</figcaption>",
+        "Jane Doe, Alex Smith and their colleagues spent the summer observing migrating birds."
+      ]
+    },
     "repeated-title-preserves-intro": {
       "contentIncludes": [
         "\u958b\u9928\u65e5\u306f\u5341\u6708\u4e00\u65e5\u3067\u3059\u3002\u5229\u7528\u306b\u306f\u4e8b\u524d\u4e88\u7d04\u304c\u5fc5\u8981\u3067\u3059\u3002",
