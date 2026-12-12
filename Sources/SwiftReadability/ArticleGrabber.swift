@@ -198,9 +198,10 @@ final class ArticleGrabber: ProcessorBase {
         let originalPrettyPrint = outputSettings.prettyPrint()
         outputSettings.prettyPrint(pretty: false)
         // Capture explicit author labels before profile/chrome cleanup removes them.
-        let authorLabels = ((try? doc.select(
+        let profileLabels = ((try? doc.select(
             "[rel=author], [itemprop=author], [x-component-name=WriterProfile] dt, [x-component-name=AuthorProfile] dt"
-        ).array()) ?? []).map { getInnerText($0, regEx: regEx) }.filter { !$0.isEmpty } + metadata.creatorNames
+        ).array()) ?? []).map { getInnerText($0, regEx: regEx) }.filter { !$0.isEmpty }
+        let authorLabels = AuthorLabels(profiles: profileLabels, creators: metadata.creatorNames)
         let pageCacheHtml = (try? page.html()) ?? ""
         outputSettings.prettyPrint(pretty: originalPrettyPrint)
 
@@ -1180,7 +1181,7 @@ final class ArticleGrabber: ProcessorBase {
     private func prepArticle(articleContent: Element,
                              options: ArticleGrabberOptions,
                              metadata: ArticleMetadata,
-                             authorLabels: [String],
+                             authorLabels: AuthorLabels,
                              timing: TimingSink? = nil,
                              linkDensityCache: LinkDensityCache) {
         if let timing {
@@ -1729,7 +1730,7 @@ final class ArticleGrabber: ProcessorBase {
 
     private func cleanArticleChrome(articleContent: Element,
                                     metadata: ArticleMetadata,
-                                    authorLabels: [String],
+                                    authorLabels: AuthorLabels,
                                     linkDensityCache: LinkDensityCache) {
         removeDuplicateTitleChrome(articleContent: articleContent, metadata: metadata)
 
@@ -1805,27 +1806,26 @@ final class ArticleGrabber: ProcessorBase {
         return getInnerText(node, regEx: regEx).count < 500
     }
 
-    private func isCompactStandaloneBylineChrome(_ node: Element, authorLabels: [String]) -> Bool {
+    private func isCompactStandaloneBylineChrome(_ node: Element, authorLabels: AuthorLabels) -> Bool {
         guard isKnownAuthorLabel(node, authorLabels: authorLabels) else { return false }
         let text = getInnerText(node, regEx: regEx)
         guard !text.isEmpty, text.count <= 100 else { return false }
         if text.range(of: #"[。.!?！？]"#, options: .regularExpression) != nil { return false }
-        if ((try? node.select("a, h1, h2, h3, h4, h5, h6, img, figure, picture, iframe, object, embed").count) ?? 0) > 0 {
-            return false
-        }
         let paragraphCount = (try? node.select("p").count) ?? 0
         guard paragraphCount <= 2 else { return false }
         return hasFollowingArticleBody(after: node)
     }
 
-    private func isCompactStandaloneBylineParagraph(_ paragraph: Element, authorLabels: [String]) -> Bool {
+    private func isCompactStandaloneBylineParagraph(_ paragraph: Element, authorLabels: AuthorLabels) -> Bool {
         guard let parent = paragraph.parent() else { return false }
         let parentText = getInnerText(parent, regEx: regEx)
         guard parentText == getInnerText(paragraph, regEx: regEx) else { return false }
         return isCompactStandaloneBylineChrome(parent, authorLabels: authorLabels)
     }
 
-    private func removeLeadingCompactTextChrome(from articleContent: Element, authorLabels: [String], linkDensityCache: LinkDensityCache) {
+    private func removeLeadingCompactTextChrome(from articleContent: Element,
+                                                authorLabels: AuthorLabels,
+                                                linkDensityCache: LinkDensityCache) {
         var current: Element? = articleContent
         var phrasingCache: [ObjectIdentifier: Bool] = [:]
         while let container = current, let firstChild = container.children().firstSafe {
@@ -1845,14 +1845,42 @@ final class ArticleGrabber: ProcessorBase {
         }
     }
 
-    private func isKnownAuthorLabel(_ node: Element, authorLabels: [String]) -> Bool {
-        let text = getInnerText(node, regEx: regEx)
-        guard !text.isEmpty, text.count <= 100, !authorLabels.isEmpty else { return false }
-        var remainder = text
-        for label in authorLabels.sorted(by: { $0.count > $1.count }) {
-            remainder = remainder.replacingOccurrences(of: label, with: "")
+    private struct AuthorLabels {
+        let individual: [String]
+        let commaSeparatedCreators: String?
+
+        init(profiles: [String], creators: [String]) {
+            individual = (profiles + creators).sorted { $0.count > $1.count }
+            commaSeparatedCreators = creators.count > 1 ? creators.joined(separator: ", ") : nil
         }
-        return remainder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+
+        func matches(_ text: String) -> Bool {
+            guard !text.isEmpty, text.count <= 100, !individual.isEmpty else { return false }
+            if text == commaSeparatedCreators { return true }
+            var remainder = text
+            for label in individual {
+                remainder = remainder.replacingOccurrences(of: label, with: "")
+            }
+            return remainder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    private func isKnownAuthorLabel(_ node: Element, authorLabels: AuthorLabels) -> Bool {
+        guard authorLabels.matches(getInnerText(node, regEx: regEx)) else { return false }
+
+        // Leading-node cleanup can also descend inside a credited heading, link or media element.
+        let protectedTags = [
+            "a", "h1", "h2", "h3", "h4", "h5", "h6", "img", "figure", "figcaption",
+            "picture", "svg", "audio", "video", "iframe", "object", "embed"
+        ]
+        guard let protectedContent = try? node.select(protectedTags.joined(separator: ", ")),
+              protectedContent.isEmpty else { return false }
+        var ancestor = node.parent()
+        while let parent = ancestor {
+            if protectedTags.contains(parent.tagNameSafe()) { return false }
+            ancestor = parent.parent()
+        }
+        return true
     }
 
     private func isCompactMediaActionChrome(_ node: Element, linkDensityCache: LinkDensityCache) -> Bool {
