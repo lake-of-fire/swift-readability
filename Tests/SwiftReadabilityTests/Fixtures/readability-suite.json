@@ -9,6 +9,18 @@
     ]
   },
   "assertions": {
+    "jsonld-creator-protected-content": {
+      "contentExcludes": [
+        "<div>Jane Doe, Alex Smith</div>",
+        "<p>Jane Doe, Alex Smith</p>"
+      ],
+      "contentIncludes": [
+        "<h2>Jane Doe, Alex Smith</h2>",
+        "researchers.jpg",
+        "<figcaption>Jane Doe, Alex Smith</figcaption>",
+        "Jane Doe, Alex Smith and their colleagues spent the summer observing migrating birds."
+      ]
+    },
     "repeated-title-preserves-intro": {
       "contentIncludes": [
         "開館日は十月一日です。利用には事前予約が必要です。",

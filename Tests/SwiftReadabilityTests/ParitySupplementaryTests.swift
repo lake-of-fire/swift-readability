@@ -144,6 +144,36 @@ struct ParitySupplementaryTests {
         #expect(resultDisabled?.title == "OG Title")
     }
 
+    @Test func jsonLDCreatorsRemoveOnlyExactBylineLabels() throws {
+        let lead = "Jane Doe explains the summer research findings."
+        let longBody = String(
+            repeating: "This paragraph contains substantive article text for readability scoring. ",
+            count: 12
+        )
+        for (creator, byline) in [
+            (#""Jane Doe""#, "Jane Doe"),
+            (#"{"name":"Jane Doe"}"#, "Jane Doe"),
+            (#"["Jane Doe",{"name":"Alex Smith"}]"#, "Jane Doe"),
+            (#"["Jane Doe",{"name":"Alex Smith"}]"#, "Jane Doe Alex Smith"),
+            (#"["Jane Doe",{"name":"Alex Smith"}]"#, "Jane Doe, Alex Smith")
+        ] {
+            let html = """
+            <html><head><title>Research</title>
+            <script type="application/ld+json">
+            {"@context":"https://schema.org","@type":"NewsArticle","headline":"Research",
+             "creator":\(creator)}
+            </script>
+            </head><body>
+            <article><div>\(byline)</div><p>\(lead)</p><p>\(longBody)</p></article>
+            </body></html>
+            """
+            let reader = Readability(html: html, url: baseURL, options: ReadabilityOptions(charThreshold: 0))
+            let article = try #require(try reader.parse())
+            #expect(article.content.range(of: ">\(byline)<", options: .caseInsensitive) == nil)
+            #expect(article.content.contains(lead))
+        }
+    }
+
     @Test func classesToPreserveAreKeptWhenStripping() throws {
         let html = """
         <html>
