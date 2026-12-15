@@ -166,7 +166,7 @@ Readability.prototype = {
     commas: /\u002C|\u060C|\uFE50|\uFE10|\uFE11|\u2E41|\u2E34|\u2E32|\uFF0C/g,
     // See: https://schema.org/Article
     jsonLdArticleTypes:
-      /^Article|AdvertiserContentArticle|NewsArticle|AnalysisNewsArticle|AskPublicNewsArticle|BackgroundNewsArticle|OpinionNewsArticle|ReportageNewsArticle|ReviewNewsArticle|Report|SatiricalArticle|ScholarlyArticle|MedicalScholarlyArticle|SocialMediaPosting|BlogPosting|LiveBlogPosting|DiscussionForumPosting|TechArticle|APIReference$/,
+      /^(?:Article|AdvertiserContentArticle|NewsArticle|AnalysisNewsArticle|AskPublicNewsArticle|BackgroundNewsArticle|OpinionNewsArticle|ReportageNewsArticle|ReviewNewsArticle|Report|SatiricalArticle|ScholarlyArticle|MedicalScholarlyArticle|SocialMediaPosting|BlogPosting|LiveBlogPosting|DiscussionForumPosting|TechArticle|APIReference)$/,
     // used to see if a node's content matches words commonly used for ad blocks or loading indicators
     adWords:
       /^(ad(vertising|vertisement)?|pub(licité)?|werb(ung)?|广告|Реклама|Anuncio)$/iu,
@@ -1722,6 +1722,11 @@ Readability.prototype = {
           } else if (typeof parsed.headline === "string") {
             metadata.title = parsed.headline.trim();
           }
+          const creators = Array.isArray(parsed.creator) ? parsed.creator : [parsed.creator];
+          metadata.creatorNames = creators
+            .map(creator => typeof creator === "string" ? creator : creator?.name)
+            .filter(name => typeof name === "string" && name.trim())
+            .map(name => name.trim());
           if (parsed.author) {
             if (typeof parsed.author.name === "string") {
               metadata.byline = parsed.author.name.trim();
@@ -1828,6 +1833,7 @@ Readability.prototype = {
         ? values["article:author"]
         : undefined;
 
+    metadata.creatorNames = jsonld.creatorNames || [];
     // get author
     metadata.byline =
       jsonld.byline ||
@@ -2986,6 +2992,21 @@ Readability.prototype = {
     return this._getLinkDensity(node) > 0.15 || node.getElementsByTagName("a").length > 0;
   },
 
+  _isLeadingCreatorLabel(node) {
+    const creators = this._metadata.creatorNames;
+    if (!creators.length) {
+      return false;
+    }
+    const text = this._getInnerText(node);
+    if (!text || text.length > 100 ||
+        (!creators.includes(text) && text !== creators.join(", "))) {
+      return false;
+    }
+    // A credit in a heading, link or caption is part of the article.
+    const protectedTags = "a,h1,h2,h3,h4,h5,h6,img,figure,figcaption,picture,svg,audio,video,iframe,object,embed";
+    return !node.closest(protectedTags) && !node.querySelector(protectedTags);
+  },
+
   _removeLeadingCompactChrome(articleContent) {
     var current = articleContent;
     while (current && current.children.length) {
@@ -2993,7 +3014,7 @@ Readability.prototype = {
       if (this._isPhrasingContent(firstChild)) {
         break;
       }
-      if (this._isCompactMediaActionChrome(firstChild)) {
+      if (this._isCompactMediaActionChrome(firstChild) || this._isLeadingCreatorLabel(firstChild)) {
         firstChild.remove();
         continue;
       }

@@ -382,4 +382,44 @@ struct ParitySupplementaryTests {
         #expect(result.byline == "By Jane Doe")
     }
 
+    @Test(arguments: ["BugReport", "ReportAction", "ArticleSection", "CustomAPIReference"])
+    func jsonLdNonArticleTypeSubstringsAreRejected(jsonLdType: String) throws {
+        let html = """
+        <html>
+          <head>
+            <meta property="og:title" content="OG Fallback Title" />
+            <script type="application/ld+json">
+              {"@context":"https://schema.org","@type":"\(jsonLdType)","headline":"Unexpected JSONLD Title"}
+            </script>
+          </head>
+          <body>
+            <p>Article body.</p>
+          </body>
+        </html>
+        """
+        let document = try SwiftSoup.parse(html, baseURL.absoluteString)
+        let metadata = MetadataParser().getArticleMetadata(document, disableJSONLD: false)
+        #expect(metadata.title == "OG Fallback Title")
+    }
+
+    @Test(arguments: ["Article", "Report", "NewsArticle", "APIReference"])
+    func jsonLdExactArticleTypesAreAccepted(jsonLdType: String) throws {
+        let html = """
+        <html>
+          <head>
+            <meta property="og:title" content="OG Fallback Title" />
+            <script type="application/ld+json">
+              {"@context":"https://schema.org","@type":"\(jsonLdType)","headline":"Accepted JSONLD Title"}
+            </script>
+          </head>
+          <body>
+            <p>Article body.</p>
+          </body>
+        </html>
+        """
+        let document = try SwiftSoup.parse(html, baseURL.absoluteString)
+        let metadata = MetadataParser().getArticleMetadata(document, disableJSONLD: false)
+        #expect(metadata.title == "Accepted JSONLD Title")
+    }
+
 }
