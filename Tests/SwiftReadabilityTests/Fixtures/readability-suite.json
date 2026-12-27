@@ -18,6 +18,51 @@
     ]
   },
   "assertions": {
+    "omocoro-comic": {
+      "charThreshold": 1,
+      "contentIncludes": [
+        "小さな発見。",
+        "strip.jpg"
+      ],
+      "textExcludes": [
+        "別の作品",
+        "Copyright"
+      ]
+    },
+    "fashionsnap-streetstyle": {
+      "charThreshold": 1,
+      "contentIncludes": [
+        "名前: あき",
+        "アウター: コート",
+        "one.jpg",
+        "two.jpg"
+      ],
+      "textExcludes": [
+        "ニュースレター"
+      ]
+    },
+    "asahi-short-article": {
+      "charThreshold": 1,
+      "contentIncludes": [
+        "子どもたちが新しい本を手に取りました",
+        "読み聞かせ",
+        "/events"
+      ],
+      "textExcludes": [
+        "ほかの地域",
+        "割引キャンペーン",
+        "会員登録"
+      ]
+    },
+    "apple-newsroom-paragraphs": {
+      "charThreshold": 1,
+      "contentIncludes": [
+        "全国の店舗で開催します",
+        "参加の予約",
+        "/reserve",
+        "ご家族の皆さん"
+      ]
+    },
     "repeated-title-preserves-intro": {
       "contentIncludes": [
         "\u958b\u9928\u65e5\u306f\u5341\u6708\u4e00\u65e5\u3067\u3059\u3002\u5229\u7528\u306b\u306f\u4e8b\u524d\u4e88\u7d04\u304c\u5fc5\u8981\u3067\u3059\u3002",

@@ -210,6 +210,7 @@ describe("Readability.js fixture parity", function () {
       }
 
       const result = new Readability(dom.window.document, {
+        charThreshold: fixture.assertions?.charThreshold,
         classesToPreserve: ["caption"],
       }).parse();
 

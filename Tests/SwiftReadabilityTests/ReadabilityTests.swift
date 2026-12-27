@@ -20,7 +20,11 @@ struct ReadabilityTests {
         let readability = Readability(
             html: fixture.source,
             url: fixture.url,
-            options: ReadabilityOptions(classesToPreserve: ["caption"], useXMLSerializer: true)
+            options: ReadabilityOptions(
+                charThreshold: fixture.assertions?.charThreshold ?? ReadabilityOptions.defaultCharThreshold,
+                classesToPreserve: ["caption"],
+                useXMLSerializer: true
+            )
         )
         guard let result = try readability.parse() else {
             #expect(false, "Expected readability to return a result for \(fixture.name)")
@@ -97,6 +101,7 @@ struct FixtureSuiteManifest: Decodable {
     }
 
     struct FixtureAssertions: Decodable, Sendable {
+        let charThreshold: Int?
         let textExcludes: [String]?
         let contentExcludes: [String]?
         let contentIncludes: [String]?
