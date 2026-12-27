@@ -56,7 +56,8 @@ final class Preprocessor: ProcessorBase {
         guard let head = document.head(),
               (try? head.select("meta[property=og:site_name][content=朝日新聞]").first()) != nil,
               let main = try? document.select("main#main").first(),
-              (try? main.select("[data-paywall-area=article]").first()) != nil else { return }
+              (try? main.select("[data-paywall-area=article]").first()) != nil ||
+                (try? head.select("meta[property=og:type][content=article]").first()) != nil else { return }
 
         try? main.select(".ArticleNoteBox.Logout, [data-paywall-area=article]").remove()
         let related = "li > a[href*=iref=pc_extlink], li > a[href*=iref=sp_extlink]"
