@@ -44,6 +44,16 @@
         "ニュースレター"
       ]
     },
+    "asahi-no-promotion": {
+      "charThreshold": 1,
+      "contentIncludes": [
+        "子どもたちが新しい本を手に取りました",
+        "読み聞かせ"
+      ],
+      "textExcludes": [
+        "ほかの地域"
+      ]
+    },
     "asahi-short-article": {
       "charThreshold": 1,
       "contentIncludes": [

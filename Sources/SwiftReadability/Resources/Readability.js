@@ -713,7 +713,8 @@ Readability.prototype = {
       return;
     }
     const main = doc.querySelector("main#main");
-    if (!main?.querySelector('[data-paywall-area="article"]')) {
+    if (!main || (!main.querySelector('[data-paywall-area="article"]') &&
+        !doc.querySelector('meta[property="og:type"][content="article"]'))) {
       return;
     }
     this._removeNodes(main.querySelectorAll('.ArticleNoteBox.Logout, [data-paywall-area="article"]'));
