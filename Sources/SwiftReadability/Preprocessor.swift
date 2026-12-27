@@ -13,12 +13,61 @@ final class Preprocessor: ProcessorBase {
     func prepareDocument(_ document: Document) {
         unwrapNoscriptImages(document)
         normalizeRuby(document)
+        prepareAsahiArticle(document)
+        try? preparePhotoStory(document)
         removeScripts(document)
         removeStyles(document)
         removeComments(document)
         replaceBrs(document, regEx: regEx)
         replaceNodes(in: document, tagName: "font", newTagName: "span")
         normalizeImageCarousels(document)
+    }
+
+    // The footer out-scores the short captions on these image-led templates.
+    private func preparePhotoStory(_ document: Document) throws {
+        guard let url = try document.head()?.select("meta[property=og:url]").first()?.attr("content"),
+              let body = document.body() else { return }
+        let captions: [Element]
+        let images: [Element]
+        if url.hasPrefix("https://omocoro.jp/comic/") {
+            captions = try body.select(".article-header .description").array()
+            images = try body.select(".article-body.comic .comic-image > img[src]").array()
+        } else if url.hasPrefix("https://www.fashionsnap.com/streetstyle/") {
+            captions = try body.select("main h1 + div").first()?.select("p").array() ?? []
+            images = try body.select("main img[src*=/streetstyle/images/]").array()
+        } else {
+            return
+        }
+        guard !images.isEmpty, captions.contains(where: hasNonWhitespaceText) else { return }
+
+        let story = try document.createElement("article")
+        for caption in captions {
+            try story.appendElement("p").text(textContentPreservingWhitespace(of: caption))
+        }
+        for image in images {
+            try story.appendElement("figure").appendChild(image)
+        }
+        try body.empty().appendChild(story)
+    }
+
+    // A subscription promotion named ArticleNoteBox can outscore a short article.
+    // Mark indented prose before scoring, just as in the browser parser.
+    private func prepareAsahiArticle(_ document: Document) {
+        guard let head = document.head(),
+              (try? head.select("meta[property=og:site_name][content=朝日新聞]").first()) != nil,
+              let main = try? document.select("main#main").first(),
+              (try? main.select("[data-paywall-area=article]").first()) != nil else { return }
+
+        try? main.select(".ArticleNoteBox.Logout, [data-paywall-area=article]").remove()
+        let related = "li > a[href*=iref=pc_extlink], li > a[href*=iref=sp_extlink]"
+        for link in (try? main.select(related).array()) ?? [] {
+            try? link.parent()?.remove()
+        }
+        for paragraph in (try? main.select("div > p").array()) ?? [] {
+            if textContentPreservingWhitespace(of: paragraph).hasPrefix("\u{3000}") {
+                _ = try? paragraph.parent()?.addClass("article-body")
+            }
+        }
     }
 
     private func normalizeRuby(_ document: Document) {
