@@ -661,6 +661,9 @@ Readability.prototype = {
   _prepDocument() {
     var doc = this._doc;
 
+    this._prepareAsahiArticle(doc);
+    this._preparePhotoStory(doc);
+
     // Remove all style tags in head
     this._removeNodes(this._getAllNodesWithTag(doc, ["style"]));
 
@@ -669,6 +672,59 @@ Readability.prototype = {
     }
 
     this._replaceNodeTags(this._getAllNodesWithTag(doc, ["font"]), "SPAN");
+  },
+
+  // On these image-led templates the longest paragraph belongs to the footer.
+  // Keep the existing captions and images together for normal Reader cleanup.
+  _preparePhotoStory(doc) {
+    const url = doc.head?.querySelector?.('meta[property="og:url"]')?.content || "";
+    let captions, images;
+    if (url.startsWith("https://omocoro.jp/comic/")) {
+      captions = doc.querySelectorAll(".article-header .description");
+      images = doc.querySelectorAll(".article-body.comic .comic-image > img[src]");
+    } else if (url.startsWith("https://www.fashionsnap.com/streetstyle/")) {
+      captions = doc.querySelector("main h1 + div")?.querySelectorAll("p") || [];
+      images = doc.querySelectorAll('main img[src*="/streetstyle/images/"]');
+    } else {
+      return;
+    }
+    if (!images.length || !Array.from(captions).some(node => node.textContent.trim())) {
+      return;
+    }
+    const story = doc.createElement("article");
+    for (const caption of captions) {
+      const paragraph = doc.createElement("p");
+      paragraph.textContent = caption.textContent;
+      story.appendChild(paragraph);
+    }
+    for (const image of images) {
+      const figure = doc.createElement("figure");
+      figure.appendChild(image);
+      story.appendChild(figure);
+    }
+    doc.body.replaceChildren(story);
+  },
+
+  // The subscription promotion's ArticleNoteBox class otherwise outweighs short
+  // articles. Mark the publisher's indented prose before scoring, without relying
+  // on generated class names or replacing the visible preview with metadata.
+  _prepareAsahiArticle(doc) {
+    if (!doc.querySelector?.('meta[property="og:site_name"][content="朝日新聞"]')) {
+      return;
+    }
+    const main = doc.querySelector("main#main");
+    if (!main?.querySelector('[data-paywall-area="article"]')) {
+      return;
+    }
+    this._removeNodes(main.querySelectorAll('.ArticleNoteBox.Logout, [data-paywall-area="article"]'));
+    for (const link of main.querySelectorAll('li > a[href*="iref=pc_extlink"], li > a[href*="iref=sp_extlink"]')) {
+      link.parentElement.remove();
+    }
+    for (const paragraph of main.querySelectorAll("div > p")) {
+      if (paragraph.textContent.startsWith("\u3000")) {
+        paragraph.parentElement.classList.add("article-body");
+      }
+    }
   },
 
   /**
@@ -1124,6 +1180,8 @@ Readability.prototype = {
             !this.REGEXPS.okMaybeItsACandidate.test(matchString) &&
             !this._hasAncestorTag(node, "table") &&
             !this._hasAncestorTag(node, "code") &&
+            // A theme class such as globalheader-dark must not discard the document.
+            node.tagName !== "HTML" &&
             node.tagName !== "BODY" &&
             node.tagName !== "A"
           ) {
