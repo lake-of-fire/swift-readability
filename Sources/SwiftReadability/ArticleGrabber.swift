@@ -1148,7 +1148,7 @@ final class ArticleGrabber: ProcessorBase {
                     append = true
                 } else if shouldKeepSibling(sibling: sibling) {
                     let nodeContent = getInnerText(sibling, regEx: regEx)
-                    let nodeLength = nodeContent.utf8.count < 81 ? nodeContent.utf8.count : nodeContent.count
+                    let nodeLength = nodeContent.count
                     let linkDensity = getLinkDensity(
                         element: sibling,
                         textLength: nodeLength,
@@ -1455,7 +1455,8 @@ final class ArticleGrabber: ProcessorBase {
             if sizeInfo.0 >= 10 || sizeInfo.1 > 4 {
                 setReadabilityDataTable(table: table, value: true); continue
             }
-            setReadabilityDataTable(table: table, value: sizeInfo.0 * sizeInfo.1 > 10)
+            let (area, overflow) = sizeInfo.0.multipliedReportingOverflow(by: sizeInfo.1)
+            setReadabilityDataTable(table: table, value: overflow || area > 10)
         }
     }
 
@@ -1465,12 +1466,16 @@ final class ArticleGrabber: ProcessorBase {
         if let trs = try? table.getElementsByTag("tr") {
         for tr in trs {
             let rowspan = (try? tr.attr(ReadabilityUTF8Arrays.rowspan)) ?? []
-            rows += Int(String(decoding: rowspan, as: UTF8.self)) ?? 1
+            let parsedRowspan = Int(String(decoding: rowspan, as: UTF8.self)).flatMap { $0 > 0 ? $0 : nil } ?? 1
+            let (nextRows, rowsOverflow) = rows.addingReportingOverflow(parsedRowspan)
+            rows = rowsOverflow ? Int.max : nextRows
             var colsInRow = 0
             if let cells = try? tr.getElementsByTag("td") {
             for cell in cells {
                 let colspan = (try? cell.attr(ReadabilityUTF8Arrays.colspan)) ?? []
-                colsInRow += Int(String(decoding: colspan, as: UTF8.self)) ?? 1
+                let parsedColspan = Int(String(decoding: colspan, as: UTF8.self)).flatMap { $0 > 0 ? $0 : nil } ?? 1
+                let (nextCols, colsOverflow) = colsInRow.addingReportingOverflow(parsedColspan)
+                colsInRow = colsOverflow ? Int.max : nextCols
             }}
             columns = max(columns, colsInRow)
         }

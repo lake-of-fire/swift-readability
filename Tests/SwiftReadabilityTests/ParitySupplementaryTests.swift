@@ -422,4 +422,32 @@ struct ParitySupplementaryTests {
         #expect(metadata.title == "Accepted JSONLD Title")
     }
 
+    @Test func oversizedAndNegativeTableSpansDoNotOverflow() throws {
+        let html = """
+        <html><body><article>
+          <p>\(String(repeating: "This is a substantial body paragraph to establish a candidate. ", count: 6))</p>
+          <table><tr><td colspan="9223372036854775807">a</td><td>b</td></tr></table>
+          <table><tr rowspan="9223372036854775807"><td>a</td></tr><tr><td>b</td></tr></table>
+          <table><tr rowspan="-5000000000"><td colspan="-5000000000">a</td></tr></table>
+        </article></body></html>
+        """
+        let result = try Readability(html: html, url: baseURL).parse()
+        #expect(result != nil)
+    }
+
+    @Test func japaneseSiblingParagraphOf28CharsAnd80UTF8BytesIsPreserved() throws {
+        let mainBody = String(repeating: "This is a substantial English article body paragraph for candidate scoring. ", count: 5)
+        let japaneseSibling = String(repeating: "あ", count: 26) + "a."
+        #expect(japaneseSibling.count == 28)
+        #expect(japaneseSibling.utf8.count == 80)
+        let html = """
+        <html><body>
+          <div id="content"><p>\(mainBody)</p><p>\(mainBody)</p></div>
+          <p>\(japaneseSibling)</p>
+        </body></html>
+        """
+        let result = try Readability(html: html, url: baseURL).parse()
+        #expect(result?.textContent.contains(japaneseSibling) == true)
+    }
+
 }
