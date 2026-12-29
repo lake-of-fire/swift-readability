@@ -183,7 +183,33 @@ final class Postprocessor: ProcessorBase {
 
             // Foundation URL parsing fails for some strings that WHATWG URL treats as relative (e.g. a
             // percent-escaped prefix followed by a scheme-like substring). Fall back to manual RFC3986-ish resolution.
-            let baseDir = baseURL.deletingLastPathComponent().absoluteString
+            let baseDir: String = {
+                if var comps = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) {
+                    comps.query = nil
+                    comps.fragment = nil
+                    if let scheme = comps.scheme {
+                        comps.scheme = scheme.lowercased()
+                    }
+                    if let host = comps.host {
+                        comps.host = host.lowercased()
+                    }
+                    let path = comps.path
+                    if path.isEmpty {
+                        comps.path = "/"
+                    } else if !path.hasSuffix("/") {
+                        if let lastSlash = path.lastIndex(of: "/") {
+                            comps.path = String(path[...lastSlash])
+                        } else {
+                            comps.path = "/"
+                        }
+                    }
+                    if let dir = comps.string {
+                        return dir
+                    }
+                }
+                let raw = baseURL.deletingLastPathComponent().absoluteString
+                return raw.hasSuffix("/") ? raw : raw + "/"
+            }()
             if encoded.hasPrefix("//"), let scheme = baseURL.scheme {
                 let candidate = scheme.lowercased() + ":" + encoded
                 return URL(string: candidate).map(normalizedAbsoluteString(_:)) ?? candidate
@@ -200,7 +226,8 @@ final class Postprocessor: ProcessorBase {
                 return baseNoFragment + encoded
             }
             if encoded.hasPrefix("?") {
-                let baseNoQuery = baseURI.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? baseURI
+                let baseNoFragment = baseURI.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? baseURI
+                let baseNoQuery = baseNoFragment.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? baseNoFragment
                 return baseNoQuery + encoded
             }
             return baseDir + encoded

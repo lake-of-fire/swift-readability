@@ -205,7 +205,14 @@ final class ArticleGrabber: ProcessorBase {
         let pageCacheHtml = (try? page.html()) ?? ""
         outputSettings.prettyPrint(pretty: originalPrettyPrint)
 
-        var attempts: [(Element, Int, String?)] = []
+        // Clear per-parse instance state so reusing a Readability instance never
+        // leaks stale byline/dir values or freed Element ObjectIdentifier entries.
+        readabilityObjects.removeAll(keepingCapacity: true)
+        readabilityDataTable.removeAll(keepingCapacity: true)
+        articleByline = nil
+        articleDir = nil
+
+        var attempts: [(Element, Int, String?, String?)] = []
         var textLengthCache: [ObjectIdentifier: Int] = [:]
         let linkDensityCache = LinkDensityCache()
         while true {
@@ -327,41 +334,45 @@ final class ArticleGrabber: ProcessorBase {
             let textLength = getInnerText(articleContent, regEx: regEx, normalizeSpaces: true).count
             if textLength < self.charThreshold {
                 let attemptByline = self.articleByline
+                let attemptDir = resolveTextDirection(topCandidate: topCandidate, doc: doc)
                 _ = try? page.html(pageCacheHtml)
                 // Restoring the page HTML replaces the DOM nodes. Any per-node state we keep in
                 // dictionaries must be cleared between attempts to avoid stale lookups (and pointer reuse).
                 readabilityObjects.removeAll(keepingCapacity: true)
                 readabilityDataTable.removeAll(keepingCapacity: true)
                 textLengthCache.removeAll(keepingCapacity: true)
+                linkDensityCache.map.removeAll(keepingCapacity: true)
+                linkDensityCache.textMutationVersion = -1
                 self.articleByline = nil
 
                 if options.stripUnlikelyCandidates {
                     options.stripUnlikelyCandidates = false
-                    attempts.append((articleContent, textLength, attemptByline))
+                    attempts.append((articleContent, textLength, attemptByline, attemptDir))
                     continue
                 } else if options.weightClasses {
                     options.weightClasses = false
-                    attempts.append((articleContent, textLength, attemptByline))
+                    attempts.append((articleContent, textLength, attemptByline, attemptDir))
                     continue
                 } else if options.cleanConditionally {
                     options.cleanConditionally = false
-                    attempts.append((articleContent, textLength, attemptByline))
+                    attempts.append((articleContent, textLength, attemptByline, attemptDir))
                     continue
                 } else {
-                    attempts.append((articleContent, textLength, attemptByline))
+                    attempts.append((articleContent, textLength, attemptByline, attemptDir))
                     attempts.sort { $0.1 > $1.1 }
                     guard let best = attempts.first, best.1 > 0 else { return nil }
                     self.articleByline = best.2
+                    self.articleDir = best.3
                     return best.0
                 }
             }
 
             if let timing {
-                _ = timing.measure("grab.getTextDirection") {
-                    getTextDirection(topCandidate: topCandidate, doc: doc)
+                self.articleDir = timing.measure("grab.getTextDirection") {
+                    resolveTextDirection(topCandidate: topCandidate, doc: doc)
                 }
             } else {
-                getTextDirection(topCandidate: topCandidate, doc: doc)
+                self.articleDir = resolveTextDirection(topCandidate: topCandidate, doc: doc)
             }
             return articleContent
         }
@@ -968,12 +979,13 @@ final class ArticleGrabber: ProcessorBase {
             ))
             readability.contentScore = candidateScore
 
-            for t in 0..<nbTopCandidates {
+            let topCandidateLimit = max(0, nbTopCandidates)
+            for t in 0..<topCandidateLimit {
                 let aTopCandidate = topCandidates.count > t ? topCandidates[t] : nil
                 let topReadability = aTopCandidate.flatMap { getReadabilityObject(element: $0) }
                 if aTopCandidate == nil || (topReadability != nil && candidateScore > topReadability!.contentScore) {
                     topCandidates.insert(candidate, at: t)
-                    if topCandidates.count > nbTopCandidates {
+                    if topCandidates.count > topCandidateLimit {
                         topCandidates.removeLast()
                     }
                     break
@@ -2126,7 +2138,7 @@ final class ArticleGrabber: ProcessorBase {
         return nil
     }
 
-    private func getTextDirection(topCandidate: Element, doc: Document) {
+    private func resolveTextDirection(topCandidate: Element, doc: Document) -> String? {
         var ancestors: [Element] = []
         if let parent = topCandidate.parent() { ancestors.append(parent) }
         ancestors.append(topCandidate)
@@ -2137,10 +2149,10 @@ final class ArticleGrabber: ProcessorBase {
         for ancestor in ancestors {
             let dir = String(decoding: (try? ancestor.attr(ReadabilityUTF8Arrays.dir)) ?? [], as: UTF8.self)
             if !dir.isEmpty {
-                self.articleDir = dir
-                return
+                return dir
             }
         }
+        return nil
     }
 
     private func getReadabilityObject(element: Element) -> ReadabilityObject? {

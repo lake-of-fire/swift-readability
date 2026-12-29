@@ -203,7 +203,8 @@ final class MetadataParser: ProcessorBase {
         }
 
         for script in scripts {
-            var content = script.data()
+            let scriptData = script.data()
+            var content = scriptData.isEmpty ? textContentPreservingWhitespace(of: script) : scriptData
             content = content.replacingOccurrences(of: "^\\s*<!\\[CDATA\\[", with: "", options: .regularExpression)
             content = content.replacingOccurrences(of: "\\]\\]>\\s*$", with: "", options: .regularExpression)
 
