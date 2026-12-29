@@ -33,6 +33,10 @@ public struct ReadabilitySerializedResult<Content> {
 
 /// Public façade mirroring Mozilla Readability, backed by the Swift port of readability4j (Jsoup-based).
 public final class Readability {
+    internal static var readabilityScriptURL: URL? {
+        Bundle.module.url(forResource: "Readability", withExtension: "js")
+    }
+
     private static let unlikelyCandidatesRegex = try! NSRegularExpression(
         pattern: "-ad-|ai2html|admod|banner|breadcrumbs|combx|comment|community|cover-wrap|disqus|extra|footer|gdpr|header|legends|menu|notprint|related|remark|replies|rss|shoutbox|sidebar|skyscraper|social|sponsor|supplemental|ad-break|agegate|pagination|pager|popup|yom-remote",
         options: [.caseInsensitive]

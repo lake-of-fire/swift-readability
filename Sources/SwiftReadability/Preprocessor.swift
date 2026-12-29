@@ -210,21 +210,19 @@ final class Preprocessor: ProcessorBase {
             }
         }
 
-        if let value = firstImageFromSrcset(
-            image.attrOrEmpty("srcset").isEmpty ? image.attrOrEmpty("data-srcset") : image.attrOrEmpty("srcset")
-        ) {
-            return value
-        }
-        if let value = firstImageFromSrcset(image.attrOrEmpty("data-flickity-lazyload-srcset")) {
-            return value
+        for attr in ["srcset", "data-srcset", "data-flickity-lazyload-srcset"] {
+            if let value = firstImageFromSrcset(image.attrOrEmpty(attr)) {
+                return value
+            }
         }
 
         if let picture = image.parents().first(where: { $0.tagNameNormal() == "picture" }),
            let sources = try? picture.getElementsByTag("source").array() {
             for source in sources {
-                let srcset = source.attrOrEmpty("srcset").isEmpty ? source.attrOrEmpty("data-srcset") : source.attrOrEmpty("srcset")
-                if let value = firstImageFromSrcset(srcset) {
-                    return value
+                for attr in ["srcset", "data-srcset"] {
+                    if let value = firstImageFromSrcset(source.attrOrEmpty(attr)) {
+                        return value
+                    }
                 }
             }
         }

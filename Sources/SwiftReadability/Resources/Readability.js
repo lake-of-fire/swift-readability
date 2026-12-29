@@ -2587,25 +2587,33 @@ Readability.prototype = {
       }
     }
 
-    var srcset =
-      image.getAttribute("srcset") ||
-      image.getAttribute("data-srcset") ||
-      image.getAttribute("data-flickity-lazyload-srcset");
-    var fromSrcset = this._firstImageFromSrcset(srcset);
-    if (fromSrcset) {
-      return fromSrcset;
+    var fromSrcset = "";
+    var srcsetAttrs = [
+      "srcset",
+      "data-srcset",
+      "data-flickity-lazyload-srcset",
+    ];
+    for (var s = 0; s < srcsetAttrs.length; s++) {
+      fromSrcset = this._firstImageFromSrcset(
+        image.getAttribute(srcsetAttrs[s])
+      );
+      if (fromSrcset) {
+        return fromSrcset;
+      }
     }
 
     var picture = image.closest && image.closest("picture");
     if (picture) {
       var sources = picture.getElementsByTagName("source");
+      var sourceAttrs = ["srcset", "data-srcset"];
       for (var j = 0; j < sources.length; j++) {
-        fromSrcset = this._firstImageFromSrcset(
-          sources[j].getAttribute("srcset") ||
-            sources[j].getAttribute("data-srcset")
-        );
-        if (fromSrcset) {
-          return fromSrcset;
+        for (var k = 0; k < sourceAttrs.length; k++) {
+          fromSrcset = this._firstImageFromSrcset(
+            sources[j].getAttribute(sourceAttrs[k])
+          );
+          if (fromSrcset) {
+            return fromSrcset;
+          }
         }
       }
     }
@@ -3130,9 +3138,31 @@ Readability.prototype = {
     if (imgCount <= 0) {
       return false;
     }
-    var figureCount = node.getElementsByTagName("figure").length;
-    var pictureCount = node.getElementsByTagName("picture").length;
-    if (figureCount + pictureCount !== 1) {
+    var figures = node.getElementsByTagName("figure");
+    var pictures = node.getElementsByTagName("picture");
+    var figureSet = new Set();
+    for (var fi = 0; fi < figures.length; fi++) {
+      figureSet.add(figures[fi]);
+    }
+    var standalonePictureCount = 0;
+    for (var pi = 0; pi < pictures.length; pi++) {
+      var ancestor = pictures[pi].parentNode;
+      var insideSelectedFigure = false;
+      while (ancestor) {
+        if (figureSet.has(ancestor)) {
+          insideSelectedFigure = true;
+          break;
+        }
+        if (ancestor === node) {
+          break;
+        }
+        ancestor = ancestor.parentNode;
+      }
+      if (!insideSelectedFigure) {
+        standalonePictureCount++;
+      }
+    }
+    if (figures.length + standalonePictureCount !== 1) {
       return false;
     }
     if (this._getAllNodesWithTag(node, ["h1", "h2", "h3", "h4", "h5", "h6"]).length > 0) {
