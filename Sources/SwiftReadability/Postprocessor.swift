@@ -97,6 +97,7 @@ final class Postprocessor: ProcessorBase {
         let documentURI = articleUri
         let baseURI = computeBaseURI(originalDocument: originalDocument, documentURI: documentURI)
         guard let baseURL = URL(string: baseURI) else { return }
+        let hasResolvableBase = (baseURL.host != nil) || (baseURL.scheme?.lowercased() == "file")
 
         func normalizedAbsoluteString(_ url: URL) -> String {
             guard var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
@@ -111,12 +112,38 @@ final class Postprocessor: ProcessorBase {
             return comps.url?.absoluteString ?? url.absoluteString
         }
 
+        func isASCIIHexDigit(_ scalar: Unicode.Scalar) -> Bool {
+            switch scalar.value {
+            case 0x30...0x39, 0x41...0x46, 0x61...0x66:
+                return true
+            default:
+                return false
+            }
+        }
+
         func percentEncodeForURL(_ uri: String) -> String {
-            // Encode non-ASCII and other disallowed code points while preserving existing URL syntax.
-            let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:/?#[]@!$&'()*+,;=%")
+            // Encode non-ASCII, disallowed code points, and bare '%' not starting %XX.
+            let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~:/?#[]@!$&'()*+,;=")
             var result = ""
             result.reserveCapacity(uri.utf16.count)
-            for scalar in uri.unicodeScalars {
+            let scalars = Array(uri.unicodeScalars)
+            var index = 0
+            while index < scalars.count {
+                let scalar = scalars[index]
+                if scalar == "%" {
+                    if index + 2 < scalars.count &&
+                        isASCIIHexDigit(scalars[index + 1]) &&
+                        isASCIIHexDigit(scalars[index + 2]) {
+                        result.append("%")
+                        result.append(Character(scalars[index + 1]))
+                        result.append(Character(scalars[index + 2]))
+                        index += 3
+                        continue
+                    }
+                    result += "%25"
+                    index += 1
+                    continue
+                }
                 if allowed.contains(scalar) {
                     result.append(Character(scalar))
                 } else {
@@ -124,6 +151,7 @@ final class Postprocessor: ProcessorBase {
                         result += String(format: "%%%02X", byte)
                     }
                 }
+                index += 1
             }
             return result
         }
@@ -142,8 +170,11 @@ final class Postprocessor: ProcessorBase {
                 return uri.replacingOccurrences(
                     of: #"^file:///([A-Za-z])\|/"#,
                     with: "file:///$1:/",
-                    options: .regularExpression
+                    options: [.regularExpression, .caseInsensitive]
                 )
+            }
+            if !hasResolvableBase {
+                return uri
             }
             if let resolved = URL(string: uri, relativeTo: baseURL)?.absoluteURL {
                 // Match WHATWG URL serialization for origin-only URLs by ensuring a "/" path.
@@ -179,6 +210,13 @@ final class Postprocessor: ProcessorBase {
                     return comps.url?.absoluteString ?? normalizedAbsoluteString(resolved)
                 }
                 return normalizedAbsoluteString(resolved)
+            }
+
+            // Preserve scheme-bearing URLs that Foundation could not parse rather than
+            // corrupting them with baseDir (relative names like "12:30.html" or
+            // "%20javascript:..." do not start with an ASCII letter scheme).
+            if uri.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*:"#, options: .regularExpression) != nil {
+                return uri
             }
 
             // Foundation URL parsing fails for some strings that WHATWG URL treats as relative (e.g. a

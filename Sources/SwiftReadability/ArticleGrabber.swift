@@ -171,8 +171,7 @@ final class ArticleGrabber: ProcessorBase {
     private var readabilityObjects: [ObjectIdentifier: ReadabilityObject] = [:]
     private var readabilityDataTable: [ObjectIdentifier: Bool] = [:]
     private final class LinkDensityCache {
-        var map: [ObjectIdentifier: Double] = [:]
-        var textMutationVersion: Int = -1
+        var map: [ObjectIdentifier: (version: Int, density: Double)] = [:]
     }
 
     init(options: ReadabilityOptions, regEx: RegExUtil = RegExUtil()) {
@@ -237,6 +236,11 @@ final class ArticleGrabber: ProcessorBase {
                 )
             }
 
+            // prepareNodes can remove hidden/unlikely descendants after computing
+            // lengths on ancestor containers; invalidate caches before scoring.
+            textLengthCache.removeAll(keepingCapacity: true)
+            linkDensityCache.map.removeAll(keepingCapacity: true)
+
             let candidates: [Element]
             if let timing {
                 candidates = timing.measure("grab.scoreElements") {
@@ -276,6 +280,8 @@ final class ArticleGrabber: ProcessorBase {
                     linkDensityCache: linkDensityCache
                 )
             }
+
+            let parentOfTopCandidate = topCandidate.parent()
 
             let articleContent: Element
             if let timing {
@@ -333,7 +339,11 @@ final class ArticleGrabber: ProcessorBase {
             let textLength = getInnerText(articleContent, regEx: regEx, normalizeSpaces: true).count
             if textLength < self.charThreshold {
                 let attemptByline = self.articleByline
-                let attemptDir = resolveTextDirection(topCandidate: topCandidate, doc: doc)
+                let attemptDir = resolveTextDirection(
+                    topCandidate: topCandidate,
+                    parentOfTopCandidate: parentOfTopCandidate,
+                    doc: doc
+                )
                 _ = try? page.html(pageCacheHtml)
                 // Restoring the page HTML replaces the DOM nodes. Any per-node state we keep in
                 // dictionaries must be cleared between attempts to avoid stale lookups (and pointer reuse).
@@ -341,7 +351,6 @@ final class ArticleGrabber: ProcessorBase {
                 readabilityDataTable.removeAll(keepingCapacity: true)
                 textLengthCache.removeAll(keepingCapacity: true)
                 linkDensityCache.map.removeAll(keepingCapacity: true)
-                linkDensityCache.textMutationVersion = -1
                 self.articleByline = nil
 
                 if options.stripUnlikelyCandidates {
@@ -368,10 +377,18 @@ final class ArticleGrabber: ProcessorBase {
 
             if let timing {
                 self.articleDir = timing.measure("grab.getTextDirection") {
-                    resolveTextDirection(topCandidate: topCandidate, doc: doc)
+                    resolveTextDirection(
+                        topCandidate: topCandidate,
+                        parentOfTopCandidate: parentOfTopCandidate,
+                        doc: doc
+                    )
                 }
             } else {
-                self.articleDir = resolveTextDirection(topCandidate: topCandidate, doc: doc)
+                self.articleDir = resolveTextDirection(
+                    topCandidate: topCandidate,
+                    parentOfTopCandidate: parentOfTopCandidate,
+                    doc: doc
+                )
             }
             return articleContent
         }
@@ -899,12 +916,7 @@ final class ArticleGrabber: ProcessorBase {
                             cache: inout [ObjectIdentifier: Int]) -> Int {
         let key = ObjectIdentifier(element)
         if let cached = cache[key] { return cached }
-        let length: Int
-        if normalizeSpaces {
-            length = normalizedTextLength(of: element)
-        } else {
-            length = getInnerText(element, regEx: regEx, normalizeSpaces: normalizeSpaces).count
-        }
+        let length = getInnerText(element, regEx: regEx, normalizeSpaces: normalizeSpaces).count
         cache[key] = length
         return length
     }
@@ -1082,13 +1094,9 @@ final class ArticleGrabber: ProcessorBase {
                                 timing: TimingSink? = nil,
                                 cache: LinkDensityCache) -> Double {
         let currentVersion = element.swiftReadabilityTextMutationVersionToken()
-        if cache.textMutationVersion != currentVersion {
-            cache.map.removeAll(keepingCapacity: true)
-            cache.textMutationVersion = currentVersion
-        }
         let cacheKey = ObjectIdentifier(element)
-        if let cached = cache.map[cacheKey] {
-            return cached
+        if let cached = cache.map[cacheKey], cached.version == currentVersion {
+            return cached.density
         }
         let textLength = textLength ?? getInnerText(element, regEx: regEx).count
         if textLength == 0 { return 0.0 }
@@ -1123,7 +1131,7 @@ final class ArticleGrabber: ProcessorBase {
             }
         }
         let density = linkLength / Double(textLength)
-        cache.map[cacheKey] = density
+        cache.map[cacheKey] = (version: currentVersion, density: density)
         return density
     }
 
@@ -2122,11 +2130,13 @@ final class ArticleGrabber: ProcessorBase {
         return nil
     }
 
-    private func resolveTextDirection(topCandidate: Element, doc: Document) -> String? {
+    private func resolveTextDirection(topCandidate: Element,
+                                      parentOfTopCandidate: Element?,
+                                      doc: Document) -> String? {
         var ancestors: [Element] = []
-        if let parent = topCandidate.parent() { ancestors.append(parent) }
+        if let parent = parentOfTopCandidate { ancestors.append(parent) }
         ancestors.append(topCandidate)
-        ancestors.append(contentsOf: getNodeAncestors(node: topCandidate.parent() ?? topCandidate))
+        ancestors.append(contentsOf: getNodeAncestors(node: parentOfTopCandidate ?? topCandidate))
         if let body = doc.body() { ancestors.append(body) }
         if let html = try? doc.select("html").first() { ancestors.append(html) }
 

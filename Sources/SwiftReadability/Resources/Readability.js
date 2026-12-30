@@ -677,6 +677,9 @@ Readability.prototype = {
   // On these image-led templates the longest paragraph belongs to the footer.
   // Keep the existing captions and images together for normal Reader cleanup.
   _preparePhotoStory(doc) {
+    if (!doc || !doc.body) {
+      return;
+    }
     const url = doc.head?.querySelector?.('meta[property="og:url"]')?.content || "";
     let captions, images;
     if (url.startsWith("https://omocoro.jp/comic/")) {
@@ -1611,7 +1614,12 @@ Readability.prototype = {
       // finding the content, and the sieve approach gives us a higher likelihood of
       // finding the -right- content.
       var textLength = this._getInnerText(articleContent, true).length;
+      var selectedDir = null;
       if (textLength < this._charThreshold) {
+        var attemptDir = this._resolveTextDirection(
+          topCandidate,
+          parentOfTopCandidate
+        );
         parseSuccessful = false;
         // eslint-disable-next-line no-unsanitized/property
         page.innerHTML = pageCacheHtml;
@@ -1619,6 +1627,7 @@ Readability.prototype = {
         this._attempts.push({
           articleContent,
           textLength,
+          dir: attemptDir,
         });
 
         if (this._flagIsActive(this.FLAG_STRIP_UNLIKELYS)) {
@@ -1639,26 +1648,20 @@ Readability.prototype = {
           }
 
           articleContent = this._attempts[0].articleContent;
+          selectedDir = this._attempts[0].dir;
           parseSuccessful = true;
         }
+      } else {
+        selectedDir = this._resolveTextDirection(
+          topCandidate,
+          parentOfTopCandidate
+        );
       }
 
       if (parseSuccessful) {
-        // Find out text direction from ancestors of final top candidate.
-        var ancestors = [parentOfTopCandidate, topCandidate].concat(
-          this._getNodeAncestors(parentOfTopCandidate)
-        );
-        this._someNode(ancestors, function (ancestor) {
-          if (!ancestor.tagName) {
-            return false;
-          }
-          var articleDir = ancestor.getAttribute("dir");
-          if (articleDir) {
-            this._articleDir = articleDir;
-            return true;
-          }
-          return false;
-        });
+        if (selectedDir) {
+          this._articleDir = selectedDir;
+        }
         return articleContent;
       }
     }
@@ -2477,6 +2480,53 @@ Readability.prototype = {
     );
   },
 
+  _resolveTextDirection(topCandidate, parentOfTopCandidate) {
+    var ancestors = [parentOfTopCandidate, topCandidate].concat(
+      this._getNodeAncestors(parentOfTopCandidate)
+    );
+    if (this._doc && this._doc.body) {
+      ancestors.push(this._doc.body);
+    }
+    if (this._doc && this._doc.documentElement) {
+      ancestors.push(this._doc.documentElement);
+    }
+    var resolvedDir = null;
+    this._someNode(ancestors, function (ancestor) {
+      if (!ancestor || !ancestor.tagName) {
+        return false;
+      }
+      var articleDir = ancestor.getAttribute("dir");
+      if (articleDir) {
+        resolvedDir = articleDir;
+        return true;
+      }
+      return false;
+    });
+    return resolvedDir;
+  },
+
+  _containsElement(ancestor, descendant) {
+    if (!ancestor || !descendant) {
+      return false;
+    }
+    if (ancestor === descendant) {
+      return true;
+    }
+    if (typeof ancestor.contains === "function") {
+      return ancestor.contains(descendant);
+    }
+    for (
+      var current = descendant.parentNode;
+      current;
+      current = current.parentNode
+    ) {
+      if (current === ancestor) {
+        return true;
+      }
+    }
+    return false;
+  },
+
   _normalizeImageCarousels(root) {
     var candidates = this._allElements(root).filter(node =>
       this._isLikelyImageCarousel(node)
@@ -2485,7 +2535,7 @@ Readability.prototype = {
 
     this._forEachNode(candidates, function (candidate) {
       if (
-        normalized.some(existing => existing.contains(candidate)) ||
+        normalized.some(existing => this._containsElement(existing, candidate)) ||
         !candidate.parentNode
       ) {
         return;
@@ -2602,7 +2652,16 @@ Readability.prototype = {
       }
     }
 
-    var picture = image.closest && image.closest("picture");
+    var picture =
+      typeof image.closest === "function" ? image.closest("picture") : null;
+    if (!picture) {
+      for (var parent = image.parentNode; parent; parent = parent.parentNode) {
+        if (parent.tagName && parent.tagName.toUpperCase() === "PICTURE") {
+          picture = parent;
+          break;
+        }
+      }
+    }
     if (picture) {
       var sources = picture.getElementsByTagName("source");
       var sourceAttrs = ["srcset", "data-srcset"];
